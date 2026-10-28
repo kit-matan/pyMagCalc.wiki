@@ -1,1 +1,1 @@
-Generated from pyMagCalc `b35e804` by `tools/sync_wiki.py`. The repository files are the source; edits made here are overwritten.
+Generated from pyMagCalc `9b70cf5` by `tools/sync_wiki.py`. The repository files are the source; edits made here are overwritten.
