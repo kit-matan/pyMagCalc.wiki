@@ -1241,8 +1241,109 @@ The same caution as §7 of the guide applies: a hand-built `MagCalc` skips the
 runner's ground-state guards. Build the model through a run, or check
 `calc.relax_from_current()`, before trusting a μ map.
 
+### An instrument's own energy resolution
+
+`ForwardModel` takes any resolution object with `fraction(lo, hi, centre)`: the
+probability that a mode at `centre` is recorded in [lo, hi]. `GaussianEnergyResolution`
+is one (the erf, unchanged). `magcalc.resolution` builds another from the instrument
+itself:
+
+```python
+from magcalc.resolution import (cncs, ChopperSpectrometer, DiskChopper, IkedaCarpenter,
+                                read_sns_source_table)
+
+res = cncs("Intermediate", f_res=300.0, f1=60.0).resolution(12.0)    # CNCS, Ei = 12 meV
+res.sigma(3.0), res.fwhm(3.0)          # width at a mode energy of 3 meV
+fm = ForwardModel(calc, a, res, temperature=4.0)
+
+# any disk-chopper instrument: the choppers that set the resolution, L1, L2, a pulse
+ic = IkedaCarpenter(alpha=1 / 25e-6, beta=1 / 120e-6, R=0.5)
+spec = ChopperSpectrometer(
+    "my instrument", l1=30.0, l2=4.0,
+    choppers=[DiskChopper("pulse shaper", 14.2, 300.0, slot_width=0.03, radius=0.30),
+              DiskChopper("monochromator", 28.4, 300.0, slot_width=0.03, radius=0.30,
+                          beam_width=0.01, counter_rotating=True)],
+    moderator=IkedaCarpenter(ic.alpha, ic.beta, ic.R, shift=-ic.peak()),
+    detector_depth=0.022)
+res = spec.resolution(7.7)
+```
+
+- **What it models.** A neutron's emission time and speed, the openings of the one or
+  two choppers that set the resolution (a disk's trapezoid, a Fermi chopper's
+  triangle, or any density), the moderator pulse about the time the choppers are phased
+  to, the detector depth, and an optional extra Gaussian width. The recorded-minus-mode
+  energy is mapped through the exact time of flight the reduction uses (or, with
+  `kinematics="linear"`, the first-order relation that also sets σ(E)). Its distribution
+  is computed exactly, not assumed Gaussian, and tabulated once per Ei (about 0.1 s).
+- **When everything is Gaussian it is the erf.** Then `fraction` is the same exact bin
+  integral as `GaussianEnergyResolution`, with σ(E) in closed form.
+- **CNCS.** `cncs(variant, f_res, f1)` with `variant` 'High Flux', 'Intermediate' or
+  'High Resolution' (`DoubleDiskMode` 1 and 3 in the run logs are High Flux and
+  Intermediate). Chopper 4 is a counter-rotating pair with 9, 4.4 and 2° slots, and
+  chopper 1 a straight-slit Fermi chopper. The moderator is a Gaussian of PyChop's
+  measured FWHM(λ) unless you pass `moderator=read_sns_source_table(path)`, an SNS/McStas
+  emission-time file. Pass the file when the line shape matters: it carries the pulse
+  tail, which shows on the energy-gain side of the elastic line. `geometry={...}`
+  overrides any number, e.g. calibrated `chopper4_slot_deg` or `fermi_scale`.
+- **Counter-rotating pairs** (`DiskChopper(..., counter_rotating=True)`) open where the
+  two slots overlap. That halves a single disk's burst only when the beam fills the
+  slot, so give the beam width at the chopper.
+- **It does not move Q.** For the Q resolution and the Q–E correlation, wrap it in a
+  `QEResolution` (next section).
+- **Calibrate before trusting a width.** The incoherent elastic line of the sample or a
+  vanadium run checks the line shape at E = 0. Fit it with the model's own CDF and no
+  free width; then, if needed, one effective opening per chopper ([`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md)).
+
+### Q resolution and the Q–E correlation
+
+```python
+from magcalc.qe_resolution import QEResolution, GeometrySpread, RunGoniometer, RotationScan
+
+energy = cncs("Intermediate", 300.0, 60.0).resolution(12.0)
+spread = GeometrySpread(divergence=(0.008, 0.010),      # sigma, rad (h, v)
+                        sample_size=(0.008, 0.005, 0.012),  # m, sample frame, uniform
+                        pixel_height=0.016, pixel_width=0.022, depth=0.025)
+# count cells: each sample's run fixes the rotation (psi in degrees per run)
+qe = QEResolution(energy, RunGoniometer(U, psi_by_run), spread)
+# or histograms that summed a rotation scan: the two psi that put Q on the detector
+qe = QEResolution(energy, RotationScan(U, [(-110, 50)], 12.0, accept=my_coverage),
+                  spread, energy_blocks=8)
+fm = ForwardModel(calc, data, qe, crystals=[Crystal(position=[0, 0, 0.006]), ...])
+```
+
+- **What it does.** The recorded event differs from the true one by (δQ, δE), a function
+  of one neutron's emission time and speed, its divergence, where it scatters in the
+  sample, and where it is detected in the pixel. That function is exact; its Jacobian
+  gives the 4-D covariance Σ. For each sample the model is evaluated at Q − δQ, with
+  δQ = chol(Σ_QQ) z. The recorded energy is shifted by b·δQ (b = Σ_QQ⁻¹Σ_QE), and the
+  energy resolution's own line shape is narrowed to the conditional width. The result
+  is exact for a Gaussian kernel. The chopper times tilt the kernel: on a dispersive
+  mode they can widen or narrow the line.
+- **`U`** maps the model's Cartesian Q to the lab at ψ = 0. The lab has x along the beam
+  and z vertical; the rotation axis is vertical.
+- **Count cells** need each sample's run (`BinnedData.sample_run`, filled by
+  `CellList.aggregate`) and the run's angle.
+- **MDNorm histograms** lost the pixel, so `RotationScan` puts each Q on both branches the
+  scan allows. `accept(n_f)` returns False for directions with no detector (masks,
+  magnet dead angles). `energy_blocks` shares one kernel per sample across that many
+  energy blocks.
+- **`Crystal.position`** (m, sample frame) moves one crystal off the rotation axis: its
+  lines shift in Q and E with ψ.
+- **The depth** in `GeometrySpread` should be the energy resolution's `detector_depth`.
+- **Divergence is an instrument number to calibrate.** It dominates the Q width at a cold
+  instrument; fix it from Bragg-peak widths at several |Q| (mosaic grows with |Q|,
+  divergence does not). A guide-limited beam gives about σ = m·θc(λ)/√3 with
+  θc = 1.73 mrad per Å per unit m (on CNCS at Ei 12 meV, Bragg peaks gave 8.8–9 mrad
+  against 9.2 from its m = 3.5 guide). Measure those widths on per-run data (pixel × time
+  of flight) or a finely stepped rocking scan, not on a rotation-scan histogram. A scan stepped by
+  0.5–1° moves Q by |G|·Δψ between runs, often more than the peak is wide, so a fine
+  histogram shows one stripe per run and a coarse one blurs them.
+- **A Bragg peak in an energy-integrated map is stretched along k_f** by the elastic
+  line's width (k σ_E/2E). That stretch is resolution, not a Q width; a Gaussian fitted
+  along H and K mixes it into both.
+
 How each piece is validated (Sunny, a closed-form chain, exact identities) is recorded in
-[`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md), "Neutron data and the forward model, phase 1".
+[`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md), "Neutron data and the forward model, phase 1" and "phase 2, the energy resolution" and "the Q-E resolution".
 
 ---
 
