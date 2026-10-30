@@ -9,7 +9,7 @@ context can make a correct first change. It is a map, not the whole territory: t
 authoritative details live in the files it points to (§12), and when they disagree, the
 code and the tests win.
 
-*Last reviewed: 2026-10-30, against pyMagCalc `a7b935d` plus the per-site spin lengths in `minimize_energy`'s quartic fallback. This file is kept current with
+*Last reviewed: 2026-10-30, against pyMagCalc `449ed61` plus `calculate_sqw` on Colpa's method (`sqw_amplitudes`, `contract_cross_section_batch`, `calculation.sqw_method`). This file is kept current with
 every change that alters what it describes (§13).*
 
 ---
@@ -86,7 +86,7 @@ GenericSpinModel           generic_model.py + config_builder.py
    ▼
 symbolic.py                SymPy Holstein–Primakoff Hamiltonian, Fourier transform → H(q)
    ▼
-MagCalc (core.py)          lambdify H(q); per-q Bogoliubov work (linalg.py, numerical.py)
+MagCalc (core.py)          lambdify H(q); batched Colpa Bogoliubov work (numerical.py)
    │                       — or hand the hot loop to fMagCalc (backend: fortran)
    ▼
 runner.py                  the declarative task pipeline:
@@ -277,7 +277,7 @@ an exact identity, never by looking at a plot. So:
 ## 10. Tests
 
 ```bash
-pytest                       # fast suite: 1139 of 1348 tests; "-m 'not slow'" is the default
+pytest                       # fast suite: 1249 of 1521 tests; "-m 'not slow'" is the default
 pytest -m slow -k <name>     # one feature's deep validations
 pytest -m ""                 # everything: REQUIRED before merging to master
 pytest -n0 ...               # serial; needed for -s or pdb
@@ -286,7 +286,7 @@ pytest -n0 ...               # serial; needed for -s or pdb
 - Both [`pytest.ini`](https://github.com/kit-matan/pyMagCalc/blob/master/pytest.ini) files run in parallel (`-n auto --dist worksteal`, pytest-xdist is a
   required dev dependency).
 - From the maintainer's workspace root, plain `pytest` also collects fMagCalc's,
-  rsMagCalc's and magpipe's tests. The last full gate there was **2535 passed, 2 skipped**
+  rsMagCalc's and magpipe's tests. The last full gate there was **2584 passed, 2 skipped**
   (2026-10-30). The two skips are structural: `seekpath` absent, ALPS present.
 - **Tests never open a GUI window.** [`tests/conftest.py`](https://github.com/kit-matan/pyMagCalc/blob/master/tests/conftest.py) forces the Agg backend and sets
   `MAGCALC_NO_GUI=1`. A bare `magcalc run` outside pytest is not guarded; prefix it with
@@ -310,8 +310,8 @@ pytest -n0 ...               # serial; needed for -s or pdb
 | `config_builder.py`, `generic_model.py` | symmetry expansion of atoms and bonds; `GenericSpinModel`; magnetic structures and supercells |
 | `cif_utils.py`, `cell_utils.py`, `mcif.py` | CIF reading; primitive/standard cells and BZ paths; magnetic CIF import and export |
 | `symbolic.py` | SymPy Holstein–Primakoff Hamiltonian and its Fourier transform |
-| `core.py` | `MagCalc`: lambdified H(q), dispersion, S(Q,ω), powder, minimization, the fMagCalc hand-off, `DispersionEvaluator` |
-| `linalg.py`, `numerical.py` | Bogoliubov (`KKdMatrix`), per-q workers, cross-section contraction, domains, powder sampling |
+| `core.py` | `MagCalc`: lambdified H(q), dispersion, S(Q,ω) (`calculate_sqw` → `sqw_amplitudes`, batched Colpa; the per-q pool behind `sqw_method: perq`), `sqw_batch`, powder, minimization, the fMagCalc hand-off, `DispersionEvaluator` |
+| `linalg.py`, `numerical.py` | Colpa (`colpa_batch`, `SqwAmplitudes`), the per-q Bogoliubov fallback (`KKdMatrix`) and workers, `contract_cross_section_batch` (every cross-section), domains, powder sampling |
 | `runner.py` | the task pipeline and the ground-state guards |
 | `sun/lswt.py`, `sun/operators.py`, `sun/adapter.py` | SU(N) LSWT (`SUNModel`), local operator algebra, runner adapter |
 | `sun/entangled.py`, `sun/dimer_series.py` | entangled units; linked-cluster dimer series with Dlog-Padé |
@@ -319,12 +319,14 @@ pytest -n0 ...               # serial; needed for -s or pdb
 | `scga.py`, `thermal_mc.py`, `classical_dynamics.py`, `annealing.py`, `spiral_opt.py`, `corrections.py` | the beyond-LSWT methods (§5) |
 | `stevens.py`, `ewald.py`, `form_factors.py`, `constants.py` | Stevens operators, Ewald dipolar sums, magnetic form factors, the one definition of each physical constant |
 | `diffraction.py`, `binning.py` | elastic magnetic intensities; histogram binning and NeXus input |
+| `neutron_data.py` | reduced INS data on its own bins: `BinnedData` (counts, exposure, true energy edges, the bin → Q cell → sample quadrature), `QFrame`, `T0EnergyMap`, the MDNorm and count-cell readers, a versioned native `.npz` |
+| `forward.py` | `ForwardModel`: the expected count μ per data bin (exact erf energy integral with the width at the mode energy, crystals with mosaic, Q smearing, Bose factor); `poisson_deviance` |
 | `fitting.py` | lmfit wrapper for dispersion, S(Q,ω) and powder data |
 | `plotting.py` | figures; `show_plot_if_possible` honours `MAGCALC_NO_GUI` |
 | `kernels.py` | selection of the Rust kernels: `resolve`, `rust_for`, `fell_back`, `make_rng` |
 | `provenance.py`, `_shadow_guard*.py` | `magcalc where` and the startup guard against a second importable copy |
 
-Other directories: [`tests/`](https://github.com/kit-matan/pyMagCalc/tree/master/tests) (91 test files), [`examples/`](https://github.com/kit-matan/pyMagCalc/tree/master/examples) (`materials/`, `entangled/`,
+Other directories: [`tests/`](https://github.com/kit-matan/pyMagCalc/tree/master/tests) (104 test files), [`examples/`](https://github.com/kit-matan/pyMagCalc/tree/master/examples) (`materials/`, `entangled/`,
 `spinw_tutorials/` with 30 SpinW ports, `sunny_tutorials/` with all 9 Sunny tutorials,
 `fitting/`), [`gui/`](https://github.com/kit-matan/pyMagCalc/tree/master/gui) (FastAPI and React Studio), [`native/MagCalcStudio/`](https://github.com/kit-matan/pyMagCalc/tree/master/native/MagCalcStudio) (SwiftUI macOS and
 iOS app).
@@ -372,7 +374,30 @@ iOS app).
 
 ---
 
-## 14. Where things stand (2026-10-29)
+## 14. Where things stand (2026-10-30)
+
+- **`calculate_sqw` runs on Colpa's method** (2026-10-30). The per-q process pool used
+  `eig` at ±q with basis matching. The default is now batched Cholesky plus `eigh`,
+  in-process, about 70–100× faster on 16 sites. Every cross-section and the three
+  single-k channels are supported, through one vectorized contraction. Non-positive-
+  definite q (Goldstone points, unstable q) still take KKdMatrix. The pool stays for one
+  release as `calculation: {sqw_method: perq}`. It is pinned by every existing Sunny
+  S(Q,ω) test and by an exact single-k = supercell identity for every cross-section.
+  Colpa is also 4–5× faster end to end than fMagCalc's S(Q,ω), whose retirement is
+  recommended ([`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md), "calculate_sqw on Colpa's method"). Two older defects
+  turned up: the k_case 2 polarized clamp (OPEN_WORK item 9), and a test whose "T = 0 fit
+  is biased 17 %" claim was rounding noise.
+
+- **Phase 1 of the neutron-data layer** (2026-10-30). `MagCalc.sqw_batch` computes the
+  one-magnon S(Q,ω) by Colpa's method on stacks of q, about 27,000 q/s on a 16-site
+  cell. It equals the per-q path to 1e-9 and Sunny directly, and applies per-site g
+  tensors on request (Sunny `apply_g=true`, pinned on an off-diagonal, non-symmetric g).
+  [`magcalc/neutron_data.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/neutron_data.py) reads Mantid MDNorm 4-D exports and per-run count cells into
+  one `BinnedData`, with frame and t0 energy maps and an exact exposure-weighted Q
+  quadrature. [`magcalc/forward.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/forward.py) predicts μ in every bin. A ferromagnetic chain's
+  closed form, integrated by SciPy quadrature, is reached to 8e-7. It is a Python API
+  only: there is no config block yet, and no fitting
+  ([`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md), "Neutron data and the forward model, phase 1").
 
 - **Every planned Rust kernel is in** (K1–K5, plus a sparse exact KPM guard). The sixth,
   mixed-spin dipole S(Q,ω), went into fMagCalc instead of Rust, because fMagCalc already
