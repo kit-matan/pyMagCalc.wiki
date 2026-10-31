@@ -760,6 +760,24 @@ and the SU(N)/entangled LSWT, KPM and dimer-series kernels read it from the
 calculation: {mode: SUN, kernels: rust, n_workers: 4}
 ```
 
+`n_workers` sets the number of threads, and **memory sets how many run at once**.
+SU(N) LSWT, KPM, SCGA and the dimer series each have a per-item scratch estimate,
+and they run only as many items together as fit a scratch budget. The budget is
+`$RSMAGCALC_SCRATCH_GB` (in GB), or else half the memory still available. That means
+`/proc/meminfo` and the cgroup limits, so a Slurm job's own memory limit counts. On
+macOS, which has neither, the budget is 3 GB. `python -c "import rsmagcalc;
+print(rsmagcalc.scratch_budget())"` prints the budget and where it came from. The
+dimer series charges each cluster its own scratch, largest first, and logs the
+threads, the peak number running at once and the budget for every call. In a
+script, `DimerSeriesModel.scratch_budget_gb` sets the budget and `kernel_stats` keeps
+those numbers ([`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md), "Dimer series under `kernels: rust`: memory admits
+each cluster"). The linked-cluster subtraction that follows each call runs in forked
+processes on Linux, `n_workers` of them, with the serial result bit for bit;
+`DimerSeriesModel.subtract_workers` overrides the count, and 1 keeps it serial. macOS
+stays serial, because fork is not safe with its system libraries. The check that every
+subtracted weight vanishes below its cluster's size is logged once per cluster size, as
+a count and the worst residual, and is kept in `DimerSeriesModel.additivity`.
+
 Under `kernels: numpy` these keys are ignored (the NumPy loops are serial), except
 by the dimer series, whose NumPy path sizes its process pool with
 `calculation.n_workers` (default: one fewer than the cores). If a
@@ -1285,6 +1303,12 @@ res = spec.resolution(7.7)
   emission-time file. Pass the file when the line shape matters: it carries the pulse
   tail, which shows on the energy-gain side of the elastic line. `geometry={...}`
   overrides any number, e.g. calibrated `chopper4_slot_deg` or `fermi_scale`.
+- **AMATERAS.** `amateras(f2=300, slit2=0.030, f3=300)` builds the monochromating pair #2 and
+  the pulse shaper (#1 if `f1` is given, else #3). It uses Nirei et al. (J. Neutron Res.
+  2024) and the instrument team's geometry, with 4 mm disks. The moderator pulse defaults
+  to a Gaussian through the one published width; calibrate it on your elastic line.
+  `DiskChopper(thickness=)` narrows a slot by the distance the disk moves while the
+  neutron crosses it.
 - **Counter-rotating pairs** (`DiskChopper(..., counter_rotating=True)`) open where the
   two slots overlap. That halves a single disk's burst only when the beam fills the
   slot, so give the beam width at the chopper.
@@ -1314,11 +1338,19 @@ fm = ForwardModel(calc, data, qe, crystals=[Crystal(position=[0, 0, 0.006]), ...
 - **What it does.** The recorded event differs from the true one by (δQ, δE), a function
   of one neutron's emission time and speed, its divergence, where it scatters in the
   sample, and where it is detected in the pixel. That function is exact; its Jacobian
-  gives the 4-D covariance Σ. For each sample the model is evaluated at Q − δQ, with
-  δQ = chol(Σ_QQ) z. The recorded energy is shifted by b·δQ (b = Σ_QQ⁻¹Σ_QE), and the
-  energy resolution's own line shape is narrowed to the conditional width. The result
-  is exact for a Gaussian kernel. The chopper times tilt the kernel: on a dispersive
-  mode they can widen or narrow the line.
+  gives the 4-D covariance Σ. The model is evaluated at Q − δQ, and the recorded energy
+  is shifted by b·δQ (b = Σ_QQ⁻¹Σ_QE); the energy resolution's own line shape is
+  narrowed to the conditional width. The result is exact for a Gaussian kernel. The
+  chopper times tilt the kernel: on a dispersive mode they can widen or narrow the line.
+- **The average over δQ** is deterministic by default (`method="quadrature"`): a 3×3×3
+  Gauss–Hermite grid carries 1 − `smoothing` of the Q covariance and catches curvature;
+  the rest is integrated analytically at each node from a quadratic fitted through them.
+  It costs 27 model evaluations per sample and adds no noise to a fit. `method="sample"`
+  draws one δQ per sample instead: exact on average, but on a steep dispersion it needs
+  thousands of samples per bin, and a fit rewards a free width for smoothing its noise.
+  Near the vertex of a minimum whose curvature across the Q resolution exceeds the gap
+  (c σ_Q > Δ), raise `nodes` (5 or 7, with `smoothing=0.1`) and check a few bins against
+  `method="sample"` with many draws.
 - **`U`** maps the model's Cartesian Q to the lab at ψ = 0. The lab has x along the beam
   and z vertical; the rotation axis is vertical.
 - **Count cells** need each sample's run (`BinnedData.sample_run`, filled by
@@ -1329,6 +1361,10 @@ fm = ForwardModel(calc, data, qe, crystals=[Crystal(position=[0, 0, 0.006]), ...
   energy blocks.
 - **`Crystal.position`** (m, sample frame) moves one crystal off the rotation axis: its
   lines shift in Q and E with ψ.
+- **`QEResolution(intrinsic_sigma=...)`** gives the modes a Gaussian width of their own
+  (a lifetime, or an unresolved splitting), added in quadrature after the Q–E
+  conditioning. Fit it as a nuisance only once the instrument and the sample's grains are
+  modelled; otherwise it absorbs them.
 - **The depth** in `GeometrySpread` should be the energy resolution's `detector_depth`.
 - **Divergence is an instrument number to calibrate.** It dominates the Q width at a cold
   instrument; fix it from Bragg-peak widths at several |Q| (mosaic grows with |Q|,
@@ -1399,6 +1435,16 @@ all inter-dimer couplings, resummed per band with Dlog-Padé (the method of Mata
 order; add `kernels: rust` (§4c2) to run each cluster's perturbation theory in
 rsMagCalc — on the six-dimer Rb₂Cu₃SnF₁₂ cell, order 6 takes 21 s instead of 115 s
 and order 7 6.4 min instead of 32 min.
+
+With a DM interaction that breaks spin-rotation symmetry, the T0 (S<sup>z</sup> = 0)
+one-triplon band shares its symmetry sector with the vacuum. That band goes through the
+projective cluster-additive transformation of Hörmann and Schmidt (SciPost Phys. 15, 097
+(2023)) instead of the des Cloizeaux effective Hamiltonian. Until 2026-10-31 it used the
+des Cloizeaux one, which is not cluster additive there. The S<sup>z</sup> = 0 band's
+coefficients from order 6 on were then wrong; on Rb₂Cu₃SnF₁₂ the Δ₂ band's order-6
+coefficient moved from −1.125 to −1.091. The S<sup>z</sup> = ±1 bands were never
+affected. The run log warns, once per cluster size, if the additivity check fails
+([`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md), "The dimer series' T0 sector made cluster additive").
 
 ## 4h. Beyond LSWT: diffuse, thermal, and dynamical methods
 
