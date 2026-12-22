@@ -66,7 +66,7 @@ cd my_project
 magcalc init config.yaml
 ```
 
-This creates a `config.yaml` file with placeholders for your crystal structure and magnetic interactions.
+This creates a small config that runs as it is, a ferromagnetic chain. Replace its crystal structure, interactions and magnetic structure with yours.
 
 ### Step 2: Edit Configuration
 Open `config.yaml` and define your physics.
@@ -104,16 +104,49 @@ Warning: unknown config key `hamiltonain_builder` in `calculation` is ignored (d
 
 `magcalc run` logs the same line as a WARNING at the top of the run. The check covers the
 top level and the `tasks`, `calculation`, `plotting`, `output`, `minimization`,
-`crystal_structure` (lattice parameters and sites), `powder_average`, `energy_cut` and
-`fitting` blocks. Blocks whose keys are your own names (`parameters`, `q_path` labels,
-`interactions` entries) are not checked.
+`crystal_structure` (lattice parameters and sites), `interactions` (groups, entries and
+`symmetry_rules`), `magnetic_structure`, `powder_average`, `energy_cut` and `fitting`
+blocks, and the blocks of the beyond-LSWT tasks (`scga`, `thermal_mc`, ...). Blocks whose
+keys are your own names (`parameters`, `q_path`) are not checked. `magcalc keys [block]`
+lists the known keys.
+
+An interaction group or type the engine does not know (`dm_interactions`, `type: DM`) and
+an unknown `pattern_type` stop the run with an error.
+
+**`magcalc check`** builds the model as a run does, without computing a spectrum:
+
+```bash
+magcalc check config.yaml
+magcalc check config.yaml --json
+```
+
+```text
+1 magnetic site(s):
+  Fe1  pos [0.0, 0.0, 0.0]  S = 1.0  ion Fe2+  spin along [0.0, 0.0, 1.0]
+Interactions (count = directed bonds or sites, per magnetic cell):
+  heisenberg  J1  at 4.0 A  x 2
+OK: the model builds. Compare it with the one you meant, then `magcalc run`.
+```
+
+It exits 1 on any error: an unknown key, an undefined parameter, a rule that matches no
+bond, a bond between unknown sites, an unknown ion or q label, a missing task setting.
+`count` is directed bonds, so `count` divided by the number of sites is the coordination
+number when every site carries the bond. `check` does not judge the ground state; only
+`run` applies those guards.
 
 ### Step 4: Run
 Execute the calculations. The CLI will handle ground state minimization, dispersion, and plotting automatically.
 
 ```bash
 magcalc run config.yaml
+magcalc run config.yaml --json     # for a program: JSON on stdout, the log on stderr
 ```
+
+The exit status is 0 only when every requested task succeeded; a task that logs an error
+makes it 1. The JSON holds `status` (`completed`, `completed_with_errors` or `failed`),
+the engine line, `error`, `task_errors`, `warnings`, the ground-state `checks`, and
+`files`: every file written, with each array's shape, range, unit and meaning.
+`magcalc fit --json` does the same for a fit.
 
 Results (plots and data) are saved to the folders specified in the `output` and `plotting` sections (default: `plots/` and `data/`).
 
@@ -1593,6 +1626,10 @@ wang_landau: {supercell: [4,4,1], temperatures: [0.25,0.5,1,2,4], n_bins: 100,
 #     instantaneous <|S(q)|^2> with no dynamics at all (two different things)
 tasks: {static_sqw: true, static_correlations: true}
 ```
+
+Each task writes its result beside the config. `static_sqw`, `static_correlations`,
+`sun_sampled_correlations` and `wang_landau` save `<task>.npz` (`output.<task>_filename`
+renames it) since 2026-12-22; before that, their results were only logged.
 
 **Site-level disorder** is available to every real-space classical sampler above
 (`thermal_mc`, `sampled_correlations`, `static_correlations`, `wang_landau`). A

@@ -8,7 +8,8 @@
 * [README](https://github.com/kit-matan/pyMagCalc/blob/master/README.md)
 * [Validation record (GAP_STATUS)](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md)
 * [Open work](https://github.com/kit-matan/pyMagCalc/blob/master/OPEN_WORK.md)
-* [Config rules (CLAUDE.md)](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md)
+* [Rules for AI agents (CLAUDE.md)](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md)
+* [Config reference](https://github.com/kit-matan/pyMagCalc/blob/master/CONFIG_REFERENCE.md)
 
 **Companions**
 

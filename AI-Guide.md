@@ -9,7 +9,7 @@ context can make a correct first change. It is a map, not the whole territory: t
 authoritative details live in the files it points to (§12), and when they disagree, the
 code and the tests win.
 
-*Last reviewed: 2026-12-09, for the unknown-config-key check ([`magcalc/known_keys.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/known_keys.py)), and before that 2026-11-11, against pyMagCalc master with the series checkpoint fingerprinting the K7 rounding (OPEN_WORK item 13), the K7 tiling measured on LANTA and the k_case 2 polarized clamp fixed (OPEN_WORK item 9), and before that rsMagCalc's K7 tiled over rows (the dimer series' order-9 memory traffic), and before that the δQ quadrature's 14-point rule (`QEResolution(nodes="s14")`), and before that `1256378` (the δQ quadrature's mixture by batched matmul, `e2ae02b`), and before that `2fe67a6` (the numeric H(q) builder, K8, and the exact-zero-mode rule) plus the dimer series' save and resume ([`magcalc/sun/series_checkpoint.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/sun/series_checkpoint.py), `calculation.series_checkpoint`), and before that `bfae055` plus neutron-data phase 2's AMATERAS model and deterministic δQ quadrature ([`magcalc/resolution.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/resolution.py), [`magcalc/qe_resolution.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/qe_resolution.py), the `fraction` and `prepare` hooks in `ForwardModel`), merged the same day after the dimer series' projective cluster-additive one-particle block (`_pca_one_particle`, OPEN_WORK item 11). This file is kept current with
+*Last reviewed: 2026-12-22, for the commands an AI agent drives MagCalc with (`magcalc check`, `magcalc keys`, `run --json`) and the split of [`CLAUDE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md) into short rules and [`CONFIG_REFERENCE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CONFIG_REFERENCE.md), and before that 2026-12-09, for the unknown-config-key check ([`magcalc/known_keys.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/known_keys.py)), and before that 2026-11-11, against pyMagCalc master with the series checkpoint fingerprinting the K7 rounding (OPEN_WORK item 13), the K7 tiling measured on LANTA and the k_case 2 polarized clamp fixed (OPEN_WORK item 9), and before that rsMagCalc's K7 tiled over rows (the dimer series' order-9 memory traffic), and before that the δQ quadrature's 14-point rule (`QEResolution(nodes="s14")`), and before that `1256378` (the δQ quadrature's mixture by batched matmul, `e2ae02b`), and before that `2fe67a6` (the numeric H(q) builder, K8, and the exact-zero-mode rule) plus the dimer series' save and resume ([`magcalc/sun/series_checkpoint.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/sun/series_checkpoint.py), `calculation.series_checkpoint`), and before that `bfae055` plus neutron-data phase 2's AMATERAS model and deterministic δQ quadrature ([`magcalc/resolution.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/resolution.py), [`magcalc/qe_resolution.py`](https://github.com/kit-matan/pyMagCalc/blob/master/magcalc/qe_resolution.py), the `fraction` and `prepare` hooks in `ForwardModel`), merged the same day after the dimer series' projective cluster-additive one-particle block (`_pca_one_particle`, OPEN_WORK item 11). This file is kept current with
 every change that alters what it describes (§13).*
 
 ---
@@ -160,8 +160,8 @@ separate model. Top-level blocks:
 | per-task blocks | `minimization`, `scga`, `thermal_mc`, `sampled_correlations`, `kpm`, `corrections`, `powder_average`, `energy_cut`, `fitting`, … |
 | `output`, `plotting` | file names, `save_plot`, `show_plot`, resolution |
 
-**`pyMagCalc/CLAUDE.md` holds the authoring rules. Read it before writing or editing
-any config.** It covers the symmetry model, `ref_pair` rules, the hard errors, SU(N) and
+**[`CLAUDE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md) holds the short rules; read it before writing or editing any config.
+[`CONFIG_REFERENCE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CONFIG_REFERENCE.md) is the detail behind them.** It covers the symmetry model, `ref_pair` rules, the hard errors, SU(N) and
 entangled modes, the intensity layer, and the compact YAML style that generated configs
 must use ([`examples/spinw_tutorials/_compact_yaml.py`](https://github.com/kit-matan/pyMagCalc/blob/master/examples/spinw_tutorials/_compact_yaml.py), never plain `yaml.safe_dump`).
 
@@ -199,6 +199,9 @@ in RLU.
 
 ```bash
 magcalc run <config.yaml>          # run the tasks
+magcalc check <config.yaml> [--json]       # build the model, no run: every mistake, and the model as built
+magcalc run <config.yaml> --json   # JSON summary on stdout: status, checks, files with units
+magcalc keys [block] [--json]      # the config keys the engine reads
 magcalc validate <config.yaml>     # schema check, plus keys the engine does not read (--strict: error)
 magcalc symmetry <config.yaml> [--max-distance Å] [--json]   # bond orbits + allowed matrices
 magcalc fit <config.yaml>          # lmfit against neutron data in the `fitting:` block
@@ -319,6 +322,8 @@ pytest -n0 ...               # serial; needed for -s or pdb
 | `cli.py` | Typer CLI: `run`, `validate`, `symmetry`, `fit`, `mcif`, `mcif-out`, `init`, `where`, `guard` |
 | `schema.py`, `config_loader.py`, `yaml_io.py` | config validation, loading, canonical YAML output |
 | `known_keys.py` | the keys the engine reads, per config block; the unknown-key warning of `run` and `validate` (a new config key is added here too) |
+| `check.py` | `magcalc check`: builds the model as the runner does (`runner.build_spin_model`) and reports every mistake; a new required task setting is added to its `_REQUIRED` |
+| `run_report.py` | what a run did, for `run --json`: files with units, checks, warnings, errors |
 | `config_builder.py`, `generic_model.py` | symmetry expansion of atoms and bonds; `GenericSpinModel`; magnetic structures and supercells |
 | `cif_utils.py`, `cell_utils.py`, `mcif.py` | CIF reading; primitive/standard cells and BZ paths; magnetic CIF import and export |
 | `numeric_hq.py` | the numeric H(q) builder: terms resolved by the model's own builders into monomials (`HamiltonianTerms`), assembled per (S, p) by rsMagCalc's `DipoleHq` |
@@ -352,7 +357,8 @@ iOS app).
 
 | File | What it is for |
 |---|---|
-| [`CLAUDE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md) | config-authoring rules and the engine's hard errors; **read before touching any config** |
+| [`CLAUDE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md) (= [`AGENTS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/AGENTS.md)) | the short rules: run a calculation, check it, avoid wrong physics; **read before touching any config** |
+| [`CONFIG_REFERENCE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CONFIG_REFERENCE.md) | config authoring in detail, and the engine's hard errors |
 | [`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md) | what is done and what it is validated against; internal conventions; the validation history |
 | [`OPEN_WORK.md`](https://github.com/kit-matan/pyMagCalc/blob/master/OPEN_WORK.md) | what is next, each item with its injection point and its oracle |
 | [`TUTORIAL.md`](Home) | the user-facing reference for every config block, backend and method; mirrored to the GitHub wiki |
@@ -369,7 +375,7 @@ iOS app).
    your working directory or `PYTHONPATH` can silently swap the engine. Every `magcalc run`
    logs the engine line first; read it when behaviour is inexplicable.
 2. Run the fast suite once, so you know what green looks like on your machine.
-3. Read [`CLAUDE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md), then the parts of [`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md) and [`OPEN_WORK.md`](https://github.com/kit-matan/pyMagCalc/blob/master/OPEN_WORK.md) that touch your
+3. Read [`CLAUDE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CLAUDE.md), the sections of [`CONFIG_REFERENCE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CONFIG_REFERENCE.md) you need, then the parts of [`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md) and [`OPEN_WORK.md`](https://github.com/kit-matan/pyMagCalc/blob/master/OPEN_WORK.md) that touch your
    task.
 4. Make the change with a test pinned to an oracle (§9). For compiled code, run it under
    both fixture values.
@@ -378,7 +384,7 @@ iOS app).
    must not drift from it:
    - [`README.md`](https://github.com/kit-matan/pyMagCalc/blob/master/README.md)
    - [`TUTORIAL.md`](Home), plus the wiki mirror via `python tools/sync_wiki.py`
-   - this guide
+   - this guide and [`CONFIG_REFERENCE.md`](https://github.com/kit-matan/pyMagCalc/blob/master/CONFIG_REFERENCE.md)
    - [`GAP_STATUS.md`](https://github.com/kit-matan/pyMagCalc/blob/master/GAP_STATUS.md) and [`OPEN_WORK.md`](https://github.com/kit-matan/pyMagCalc/blob/master/OPEN_WORK.md)
    - the companion READMEs
 
