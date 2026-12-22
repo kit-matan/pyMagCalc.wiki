@@ -1265,6 +1265,12 @@ E, I = calc.sqw_batch(q_cart, apply_g=True)    # scatter from the moment g.S
   uses threads, not processes.
 - **Gapless points.** Where H₂(q) is not safely positive definite (a Goldstone mode, a
   Bragg point of a gapless model), that q is handled on its own automatically.
+- **Centred cells.** `fold=True` returns only the modes that scatter, from the small cell,
+  when an F, I, C or R cell (or an oversized supercell) keeps its translations in the ground
+  state: 4 modes in place of 16 for α-Cu₂V₂O₇, ~11× faster. In YAML:
+  `calculation: {fold_centring: true}`. Off by default, because the mode count changes. It
+  also helps any code that pairs modes by energy order between nearby q: the invisible
+  modes cross the visible ones and spoil the pairing.
 - **`apply_g`.** Default `False`, the bare spin, which is what every other pyMagCalc
   S(Q,ω) means (Sunny `apply_g=false`). `True` weights each site by its configured
   `atoms_uc[i].g`, evaluated at the current parameter values, or by `g_tensors=`
