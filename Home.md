@@ -1152,14 +1152,15 @@ the default, `colpa`, diagonalizes a stack of q at a time by Colpa's method: one
 Cholesky and one Hermitian eigensolve per q, on threads, in-process. It gives the
 one-magnon amplitudes A_a(q, m), S^ab = A_a A_b^*, which every cross-section above
 contracts. Single-k structures use it too, for all three channels. Where H₂(q) is not
-safely positive definite, that q is computed by the older per-q method (`eig` at +q
-and −q with basis matching). That covers a Goldstone mode, a Bragg point of a gapless
-model, and every unstable q of an `on_imaginary: warn` run, so nothing is lost there.
+safely positive definite, that q is computed on its own: an exact zero mode (the zone
+centre or a Bragg point of a gapless model) from H₂ plus a 1e-12 shift, and an unstable q
+of an `on_imaginary: warn` run by the older per-q method (`eig` at +q and −q).
 At an antiferromagnet's Bragg point the Goldstone mode's true intensity diverges, and
 it is reported as zero. Since 2026-10-31 a mode counts as that exact zero mode when
 its energy is below 1e-5 of the matrix scale at that q and it is defective (pseudo-norm
 below 1e-3). Before, an absolute cut decided it, and rounding could turn the same point
-into a spike of 1e6–1e9. A ferromagnet's Goldstone mode keeps its finite intensity.
+into a spike of 1e6–1e9. A ferromagnet's Goldstone mode keeps its finite intensity
+(with one site per cell, only since 2026-12-22: it was zero at the exact zone centre).
 
 ```yaml
 calculation:
@@ -1263,7 +1264,7 @@ E, I = calc.sqw_batch(q_cart, apply_g=True)    # scatter from the moment g.S
   for the per-q process pool. No `if __name__ == "__main__"` guard is needed, since it
   uses threads, not processes.
 - **Gapless points.** Where H₂(q) is not safely positive definite (a Goldstone mode, a
-  Bragg point of a gapless model), that q falls back to the per-q path automatically.
+  Bragg point of a gapless model), that q is handled on its own automatically.
 - **`apply_g`.** Default `False`, the bare spin, which is what every other pyMagCalc
   S(Q,ω) means (Sunny `apply_g=false`). `True` weights each site by its configured
   `atoms_uc[i].g`, evaluated at the current parameter values, or by `g_tensors=`
